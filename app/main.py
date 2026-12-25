@@ -95,19 +95,28 @@ def main() -> None:
 
     print("correlation id is ", request.header.correlation_id)
 
-    api_info = ApiVersionsResponseCompactInfo(
-        api_key=18,  # api versions key,
-        min_version=0,
-        max_version=4,
-        tag_buffer=EMPTY_TAG_BUFFER,
-    )
+    request_api_version = request.header.request_api_version
+    if request_api_version < 0 or request_api_version > 4:
+        api_versions_response = ApiVersionsResponse(
+            error_code=35,
+            api_keys=[],
+            throttle_time_ms=0,
+            tag_buffer=EMPTY_TAG_BUFFER,
+        )
+    else:
+        api_info = ApiVersionsResponseCompactInfo(
+            api_key=18,  # api versions key,
+            min_version=0,
+            max_version=4,
+            tag_buffer=EMPTY_TAG_BUFFER,
+        )
 
-    api_versions_response = ApiVersionsResponse(
-        error_code=0,
-        api_keys=[api_info],
-        throttle_time_ms=0,
-        tag_buffer=EMPTY_TAG_BUFFER,
-    )
+        api_versions_response = ApiVersionsResponse(
+            error_code=0,
+            api_keys=[api_info],
+            throttle_time_ms=0,
+            tag_buffer=EMPTY_TAG_BUFFER,
+        )
 
     response = Response(
         correlation_id=request.header.correlation_id, body=api_versions_response
