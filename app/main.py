@@ -7,7 +7,12 @@ def main():
     print("Logs from your program will appear here!")
 
     server = socket.create_server(("localhost", 9092), reuse_port=True)
-    server.accept()  # wait for client
+    sock, _ = server.accept()  # wait for client
+
+    sock.sendall((0).to_bytes(4, "big", signed=True))
+    sock.sendall((7).to_bytes(4, "big", signed=True))
+    # equivalent to sock.sendall(struct.pack("!ii", 0, 7))
+    # ! means big-endian and i is a signed 4-byte int:
 
 
 if __name__ == "__main__":
