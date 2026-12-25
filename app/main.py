@@ -2,6 +2,8 @@ import socket
 import struct
 from dataclasses import dataclass
 
+EMPTY_TAG_BUFFER = b"\x00"
+
 
 @dataclass
 class RequestHeader:
@@ -23,6 +25,64 @@ class Request:
     body: RequestBody
 
 
+@dataclass
+class ApiVersionsResponseCompactInfo:
+    api_key: int  # int16, 2 bytes
+    min_version: int  # int16, 2 bytes
+    max_version: int  # int16, 2 bytes
+    tag_buffer: bytes
+
+    def encode(self) -> bytes:
+        return (
+            self.api_key.to_bytes(2, "big", signed=True)
+            + self.min_version.to_bytes(2, "big", signed=True)
+            + self.max_version.to_bytes(2, "big", signed=True)
+            + self.tag_buffer
+        )
+
+
+@dataclass
+class ApiVersionsResponse:
+    error_code: int  # int16, 2 bytes
+    api_keys: list[ApiVersionsResponseCompactInfo]
+    throttle_time_ms: int  # int32, 4 bytes
+    tag_buffer: bytes
+
+    def encode(self) -> bytes:
+        encoded_api_keys = b"".join(api_key.encode() for api_key in self.api_keys)
+        compact_array_length = encode_unsigned_varint(len(self.api_keys) + 1)
+
+        return (
+            self.error_code.to_bytes(2, "big", signed=True)
+            + compact_array_length
+            + encoded_api_keys
+            + self.throttle_time_ms.to_bytes(4, "big", signed=True)
+            + self.tag_buffer
+        )
+
+
+@dataclass
+class Response:
+    correlation_id: int  # int32, 4 bytes
+    body: ApiVersionsResponse
+
+    def encode(self) -> bytes:
+        payload = (
+            self.correlation_id.to_bytes(4, "big", signed=True) + self.body.encode()
+        )
+        return len(payload).to_bytes(4, "big", signed=True) + payload
+
+
+# varint -> variable lenght integer
+def encode_unsigned_varint(value: int) -> bytes:
+    encoded = bytearray()
+    while value >= 0x80:
+        encoded.append((value & 0x7F) | 0x80)
+        value >>= 7
+    encoded.append(value)
+    return bytes(encoded)
+
+
 def main() -> None:
     # You can use print statements as follows for debugging,
     # they'll be visible when running tests.
@@ -35,11 +95,30 @@ def main() -> None:
 
     print("correlation id is ", request.header.correlation_id)
 
+    api_info = ApiVersionsResponseCompactInfo(
+        api_key=18,  # api versions key,
+        min_version=0,
+        max_version=4,
+        tag_buffer=EMPTY_TAG_BUFFER,
+    )
+
+    api_versions_response = ApiVersionsResponse(
+        error_code=0,
+        api_keys=[api_info],
+        throttle_time_ms=0,
+        tag_buffer=EMPTY_TAG_BUFFER,
+    )
+
+    response = Response(
+        correlation_id=request.header.correlation_id, body=api_versions_response
+    )
+
     # Response payload is the 4-byte correlation ID plus 2-byte error code.
-    sock.sendall((6).to_bytes(4, "big", signed=True))
-    sock.sendall((request.header.correlation_id).to_bytes(4, "big", signed=True))
-    sock.sendall((35).to_bytes(2, "big", signed=True))
+    sock.sendall(response.encode())
+
+    # sock.sendall((35).to_bytes(4, "big", signed=True))
     # equivalent to sock.sendall(struct.pack("!i", X))
+    # h is 2 bytes
     # ! means big-endian and i is a signed 4-byte int:
 
 
