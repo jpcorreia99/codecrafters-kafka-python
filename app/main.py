@@ -1,3 +1,4 @@
+import asyncio
 import socket
 import struct
 from dataclasses import dataclass
@@ -83,26 +84,35 @@ def encode_unsigned_varint(value: int) -> bytes:
     return bytes(encoded)
 
 
-def main() -> None:
+async def main() -> None:
     # You can use print statements as follows for debugging,
     # they'll be visible when running tests.
     print("Logs from your program will appear here!")
 
-    server = socket.create_server(("localhost", 9092), reuse_port=True)
-    sock, _ = server.accept()  # wait for client
+    server = await asyncio.start_server(handle, "localhost", 9092)
+    await server.serve_forever()
 
-    while True:
-        try:
-            request = read_request(sock)
+    # server = socket.create_server(("localhost", 9092), reuse_port=True)
+    # sock, _ = server.accept()  # wait for client
+
+
+async def handle(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+    try:
+        while True:
+            request = await read_request(reader)
             response = handle_request(request)
 
-            sock.sendall(response.encode())
+            writer.write(response.encode())
+            await writer.drain()
             # sock.sendall((35).to_bytes(4, "big", signed=True))
             # equivalent to sock.sendall(struct.pack("!i", X))
             # h is 2 bytes
             # ! means big-endian and i is a signed 4-byte int:
-        except ConnectionError:
-            break
+    except asyncio.IncompleteReadError, ConnectionError:
+        pass
+    finally:
+        writer.close()
+        await writer.wait_closed()
 
 
 def handle_request(request: Request) -> Response:
@@ -152,11 +162,17 @@ def recv_exact(sock: socket.socket, size: int) -> bytes:
     return bytes(chunks)
 
 
-def read_request(sock: socket.socket) -> Request:
-    # header first contains 4 bytes regarding the message byte size
-    (size,) = struct.unpack("!i", recv_exact(sock, 4))
+async def recv_exact_async(reader: asyncio.StreamReader, size: int) -> bytes:
+    return await reader.readexactly(size)
 
-    request = recv_exact(sock, size)
+
+# def read_request(sock: socket.socket) -> Request:
+async def read_request(reader: asyncio.StreamReader) -> Request:
+    # header first contains 4 bytes regarding the message byte size
+    # (size,) = struct.unpack("!i", recv_exact(sock, 4))
+    (size,) = struct.unpack("!i", await recv_exact_async(reader, 4))
+
+    request = await recv_exact_async(reader, size)
 
     (request_api_key,) = struct.unpack_from("!h", request, offset=0)
     (request_api_version,) = struct.unpack_from("!h", request, offset=2)
@@ -179,4 +195,4 @@ def read_request(sock: socket.socket) -> Request:
 
 
 if __name__ == "__main__":
-    main()
+    asyncio.run(main())
