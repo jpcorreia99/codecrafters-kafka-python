@@ -20,7 +20,7 @@ class RequestBody:
 
 @dataclass
 class Request:
-    header_size: int
+    message_size: int
     header: RequestHeader
     body: RequestBody
 
@@ -91,7 +91,21 @@ def main() -> None:
     server = socket.create_server(("localhost", 9092), reuse_port=True)
     sock, _ = server.accept()  # wait for client
 
-    request = read_request(sock)
+    while True:
+        try:
+            request = read_request(sock)
+            response = handle_request(request)
+
+            sock.sendall(response.encode())
+            # sock.sendall((35).to_bytes(4, "big", signed=True))
+            # equivalent to sock.sendall(struct.pack("!i", X))
+            # h is 2 bytes
+            # ! means big-endian and i is a signed 4-byte int:
+        except ConnectionError:
+            break
+
+
+def handle_request(request: Request) -> Response:
 
     print("correlation id is ", request.header.correlation_id)
 
@@ -122,13 +136,7 @@ def main() -> None:
         correlation_id=request.header.correlation_id, body=api_versions_response
     )
 
-    # Response payload is the 4-byte correlation ID plus 2-byte error code.
-    sock.sendall(response.encode())
-
-    # sock.sendall((35).to_bytes(4, "big", signed=True))
-    # equivalent to sock.sendall(struct.pack("!i", X))
-    # h is 2 bytes
-    # ! means big-endian and i is a signed 4-byte int:
+    return response
 
 
 # python;'s socket does not have a method to receive n bytes
@@ -164,7 +172,7 @@ def read_request(sock: socket.socket) -> Request:
     )
 
     return Request(
-        header_size=size,
+        message_size=size,
         header=header,
         body=RequestBody(data=b""),
     )
