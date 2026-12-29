@@ -14,15 +14,12 @@ class RequestHeader:
     request_api_key: int  # int16 2 bytes
     request_api_version: int  # int16 2 bytes
     correlation_id: int  # int32 4 bytes
-    client_id: str | None
-    tag_buffer: bytes
+    remaining: bytes
 
 
 @dataclass
 class ApiVersionsRequestBody:
-    client_software_name: str | None
-    client_software_version: str | None
-    tag_buffer: bytes
+    body: bytes
 
 
 @dataclass
@@ -44,14 +41,12 @@ class DescribeTopicPartitionsCursor:
 @dataclass
 class DescribeTopicPartitionsTopic:
     name: str
-    tag_buffer: bytes
+    # tag_buffer: bytes
 
 
 @dataclass
 class DescribeTopicPartitionsRequestBody:
     topics: list[DescribeTopicPartitionsTopic]
-    response_partition_limit: int
-    cursor: DescribeTopicPartitionsCursor | None
     tag_buffer: bytes
 
 
@@ -405,30 +400,16 @@ async def read_request(stream: asyncio.StreamReader) -> Request:
     request_api_version = reader.read_int16()
     correlation_id = reader.read_int32()
 
-    if request_api_key == API_VERSIONS_API_KEY:
-        # ApiVersions uses request header v1 for versions 0-2 and v2 from v3 on.
-        # For an unsupported version, use the newest schema this broker knows.
-        header_version = 1 if 0 <= request_api_version <= 2 else 2
-    elif request_api_key == DESCRIBE_TOPICS_PARTITION_KEY:
-        header_version = 2
-    else:
-        raise ValueError(f"Unsupported API key: {request_api_key}")
-
-    client_id = reader.read_nullable_string()
-    header_tag_buffer = reader.read_tag_buffer() if header_version == 2 else b""
     header = RequestHeader(
         request_api_key=request_api_key,
         request_api_version=request_api_version,
         correlation_id=correlation_id,
-        client_id=client_id,
-        tag_buffer=header_tag_buffer,
+        remaining=bytes[:],
     )
 
     if request_api_key == API_VERSIONS_API_KEY:
         body = ApiVersionsRequestBody(
-            client_software_name=None,
-            client_software_version=None,
-            tag_buffer=reader.read_tag_buffer(),
+            body=b"",
         )
     else:
         body = parse_describe_topic_partitions_body(reader)
@@ -447,28 +428,13 @@ def parse_describe_topic_partitions_body(
     topics = [
         DescribeTopicPartitionsTopic(
             name=reader.read_compact_string(),
-            tag_buffer=reader.read_tag_buffer(),
+            # tag_buffer=reader.read_tag_buffer(),
         )
         for _ in range(encoded_topic_count - 1)
     ]
 
-    response_partition_limit = reader.read_int32()
-    cursor_present = reader.read_int8()
-    if cursor_present == 0:
-        cursor = None
-    elif cursor_present == 1:
-        cursor = DescribeTopicPartitionsCursor(
-            topic_name=reader.read_compact_string(),
-            partition_index=reader.read_int32(),
-            tag_buffer=reader.read_tag_buffer(),
-        )
-    else:
-        raise ValueError("Cursor presence flag must be 0 or 1")
-
     return DescribeTopicPartitionsRequestBody(
         topics=topics,
-        response_partition_limit=response_partition_limit,
-        cursor=cursor,
         tag_buffer=reader.read_tag_buffer(),
     )
 
