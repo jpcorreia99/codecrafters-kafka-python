@@ -128,16 +128,26 @@ def handle_request(request: Request) -> Response:
             tag_buffer=EMPTY_TAG_BUFFER,
         )
     else:
-        api_info = ApiVersionsResponseCompactInfo(
+        # api versions endpoint itself
+        api_versions_info = ApiVersionsResponseCompactInfo(
             api_key=18,  # api versions key,
             min_version=0,
             max_version=4,
             tag_buffer=EMPTY_TAG_BUFFER,
         )
 
+        # DescribeTopicPartitions
+        # (API key 75): min_version 0, max_version 0
+        describe_topic_partitions_info = ApiVersionsResponseCompactInfo(
+            api_key=75,
+            min_version=0,
+            max_version=0,
+            tag_buffer=EMPTY_TAG_BUFFER,
+        )
+
         api_versions_response = ApiVersionsResponse(
             error_code=0,
-            api_keys=[api_info],
+            api_keys=[api_versions_info, describe_topic_partitions_info],
             throttle_time_ms=0,
             tag_buffer=EMPTY_TAG_BUFFER,
         )
