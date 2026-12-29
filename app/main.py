@@ -399,20 +399,32 @@ async def read_request(stream: asyncio.StreamReader) -> Request:
     request_api_key = reader.read_int16()
     request_api_version = reader.read_int16()
     correlation_id = reader.read_int32()
+    remaining = reader.data[reader.offset :]
+    print("Remaining request bytes:", remaining.hex(" "))
 
     header = RequestHeader(
         request_api_key=request_api_key,
         request_api_version=request_api_version,
         correlation_id=correlation_id,
-        remaining=bytes[:],
+        remaining=remaining,
     )
 
     if request_api_key == API_VERSIONS_API_KEY:
-        body = ApiVersionsRequestBody(
-            body=b"",
-        )
-    else:
+        # ApiVersions v0 uses request header v1; v3+ uses request header v2.
+        if 0 <= request_api_version <= 2:
+            reader.read_nullable_string()
+        else:
+            reader.read_nullable_string()
+            reader.read_tag_buffer()
+        raw_body = reader.read(len(reader.data) - reader.offset)
+        body = ApiVersionsRequestBody(body=raw_body)
+    elif request_api_key == DESCRIBE_TOPICS_PARTITION_KEY:
+        # DescribeTopicPartitions v0 uses request header v2.
+        reader.read_nullable_string()
+        reader.read_tag_buffer()
         body = parse_describe_topic_partitions_body(reader)
+    else:
+        raise ValueError(f"Unsupported API key: {request_api_key}")
 
     reader.ensure_finished()
     return Request(message_size=message_size, header=header, body=body)
@@ -428,10 +440,21 @@ def parse_describe_topic_partitions_body(
     topics = [
         DescribeTopicPartitionsTopic(
             name=reader.read_compact_string(),
-            # tag_buffer=reader.read_tag_buffer(),
         )
         for _ in range(encoded_topic_count - 1)
     ]
+
+    for _ in topics:
+        reader.read_tag_buffer()
+
+    reader.read_int32()  # response_partition_limit
+    cursor_marker = reader.read_int8()
+    if cursor_marker == 1:
+        reader.read_compact_string()
+        reader.read_int32()
+        reader.read_tag_buffer()
+    elif cursor_marker != -1:
+        raise ValueError("Cursor marker must be -1 (null) or 1 (present)")
 
     return DescribeTopicPartitionsRequestBody(
         topics=topics,
